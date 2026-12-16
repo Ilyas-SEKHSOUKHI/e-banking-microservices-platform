@@ -24,11 +24,11 @@ Ce dépôt contient l'implémentation progressive d'une architecture **Microserv
 | :--- | :---: | :--- |
 | Développer le microservice `customer-service` | ✅ Terminé | Port `8056`, base H2 `customer-db`, CRUD REST (`/customers`, `/customers/{id}`), données initiales via `CommandLineRunner`. |
 | Développer le microservice `ebank-service` | ✅ Terminé | Port `8057`, base H2 `accounts-db` (console H2 activée), REST (`/accounts`, `/accounts/{id}`), génération UUID et date système. |
-| Développer la `gateway-service` | ✅ Terminé | Port `9999`, Spring Cloud Gateway WebFlux avec routage statique (`/customers/**` → `8056`, `/accounts/**` → `8057`). |
-| Tester les services Backend avec Swagger-UI / Client REST | ✅ Terminé | Documentation OpenAPI & tests Swagger UI sur `customer-service` et `ebank-service`, tests des routes via la Gateway (`9999`). |
-| Communication inter-services avec **OpenFeign** | ⏳ À faire | Modèle `Customer` et champ `@Transient` préparés dans `BankAccount`, intégration Feign à implémenter (`customer` actuellement `null`). |
-| Fault Tolerance avec Circuit Breaker (**Resilience4J**) | ⏳ À faire | À intégrer autour de la communication inter-services. |
-| Développer le **Discovery Service** (Eureka Server) | ⏳ À faire | Dépendances `eureka-client` déjà ajoutées dans les services (`spring.cloud.discovery.enabled=false` pour le moment). |
+| Développer le **Discovery Service** (`discovery-service` / Eureka Server) | ✅ Terminé | Port `8761`, `@EnableEurekaServer`, enregistrement actif des services (`spring.cloud.discovery.enabled=true`). |
+| Développer la `gateway-service` (routage statique & dynamique) | ✅ Terminé | Port `9999`, Spring Cloud Gateway WebFlux avec routage dynamique via `DiscoveryClientRouteDefinitionLocator` (`/{SERVICE-NAME}/**`). |
+| Communication inter-services avec **OpenFeign** | ✅ Terminé | `@EnableFeignClients` et `CustomerRestClient` (`@FeignClient(name = "customer-service")`) dans `ebank-service` pour enrichir `GET /accounts/{id}` et valider le client lors de `save()`. |
+| Fault Tolerance avec Circuit Breaker (**Resilience4J**) | ✅ Terminé | `@CircuitBreaker(name = "customerService", fallbackMethod = "getDefaultCustomer")` retournant un client par défaut (`NoName` / `noEmail`) en cas d'indisponibilité de `customer-service`. |
+| Tester les services Backend avec Swagger-UI / Client REST | ✅ Terminé | Documentation OpenAPI & tests Swagger UI, tests du Discovery Eureka, du routage dynamique via la Gateway (`9999`), d'OpenFeign et du fallback Resilience4J. |
 | Tests complémentaires avec **Postman** | ⏳ À faire | Tests effectués via navigateur et Swagger-UI ; collection Postman à compléter. |
 
 ### 🟪 Partie 2 : Agent AI, Spring AI & MCP
@@ -50,8 +50,12 @@ Ce dépôt contient l'implémentation progressive d'une architecture **Microserv
 ```mermaid
 flowchart LR
     Client["Client / Navigateur / Swagger-UI"] --> GW["gateway-service (:9999)"]
-    GW -->|"/customers/**"| CS["customer-service (:8056)"]
-    GW -->|"/accounts/**"| ES["ebank-service (:8057)"]
+    GW -->|"/CUSTOMER-SERVICE/**"| CS["customer-service (:8056)"]
+    GW -->|"/EBANK-SERVICE/**"| ES["ebank-service (:8057)"]
+    ES -->|"OpenFeign + Resilience4J"| CS
+    GW -.->|"Discovery"| EUREKA["discovery-service (:8761 / Eureka)"]
+    CS -.->|"Register"| EUREKA
+    ES -.->|"Register"| EUREKA
     CS --> DB1[("H2: customer-db")]
     ES --> DB2[("H2: accounts-db")]
 ```
@@ -62,7 +66,8 @@ flowchart LR
 
 - **Java :** `17`
 - **Spring Boot :** `4.2.0`
-- **Spring Cloud :** `2026.0.0` (Spring Cloud Gateway WebFlux, Config Client, Eureka Client)
+- **Spring Cloud :** `2026.0.0` (Spring Cloud Gateway WebFlux, Netflix Eureka Server & Client, OpenFeign, Config Client)
+- **Tolérance aux pannes :** Resilience4J (`spring-cloud-starter-circuitbreaker-resilience4j`)
 - **Persistance :** Spring Data JPA, H2 Database (en mémoire)
 - **Documentation API :** `springdoc-openapi-starter-webmvc-ui` (`3.2.1`)
 - **Outils :** Lombok, Spring Boot Actuator, Maven Wrapper (`mvnw`)
@@ -73,35 +78,42 @@ flowchart LR
 
 | Service | Port | Base de données | Endpoints principaux |
 | :--- | :---: | :--- | :--- |
+| `discovery-service` | `8761` | — | Dashboard Eureka (`/`), registre des microservices |
 | `customer-service` | `8056` | `jdbc:h2:mem:customer-db` | `GET /customers`, `GET /customers/{id}`, `POST /customers` |
 | `ebank-service` | `8057` | `jdbc:h2:mem:accounts-db` | `GET /accounts`, `GET /accounts/{id}`, `POST /accounts` |
-| `gateway-service` | `9999` | — | `/customers/**`, `/accounts/**` |
+| `gateway-service` | `9999` | — | Routage dynamique via Eureka : `/CUSTOMER-SERVICE/**`, `/EBANK-SERVICE/**` |
 
 ---
 
 ## ▶️ Lancement des services (État actuel)
 
-Dans trois terminaux distincts, lancer chaque microservice depuis son répertoire :
+Dans quatre terminaux distincts, lancer d'abord le serveur de découverte puis les autres microservices depuis leurs répertoires respectifs :
 
-1. **Customer Service (`8056`) :**
+1. **Discovery Service (`8761`) :**
+   ```bash
+   cd discovery-service
+   ./mvnw spring-boot:run
+   ```
+2. **Customer Service (`8056`) :**
    ```bash
    cd customer-service
    ./mvnw spring-boot:run
    ```
-2. **E-Bank Service (`8057`) :**
+3. **E-Bank Service (`8057`) :**
    ```bash
    cd ebank-service
    ./mvnw spring-boot:run
    ```
-3. **Gateway Service (`9999`) :**
+4. **Gateway Service (`9999`) :**
    ```bash
    cd gateway-service
    ./mvnw spring-boot:run
    ```
 
-> **Accès Swagger UI :**
-> - `customer-service` : `http://localhost:8056/swagger-ui.html`
-> - `ebank-service` : `http://localhost:8057/swagger-ui.html`
+> **Accès utiles :**
+> - **Eureka Dashboard (`discovery-service`) :** `http://localhost:8761`
+> - **Swagger UI `customer-service` :** `http://localhost:8056/swagger-ui.html`
+> - **Swagger UI `ebank-service` :** `http://localhost:8057/swagger-ui.html`
 
 ---
 
@@ -143,7 +155,7 @@ Dans trois terminaux distincts, lancer chaque microservice depuis son répertoir
 
 ---
 
-### 3. API Gateway `gateway-service` (Port `9999`)
+### 3. API Gateway `gateway-service` (Port `9999`) — Routage statique
 
 - **Routage vers `customer-service` via la Gateway (`GET http://localhost:9999/customers`) :**
 
@@ -152,6 +164,34 @@ Dans trois terminaux distincts, lancer chaque microservice depuis son répertoir
 - **Routage vers `ebank-service` via la Gateway (`GET http://localhost:9999/accounts`) :**
 
 ![Gateway vers accounts](Images/9.png)
+
+---
+
+### 4. Service Discovery `discovery-service` (Eureka Server — Port `8761`) & Routage dynamique
+
+- **Enregistrement des instances sur le dashboard Eureka (`CUSTOMER-SERVICE`, `EBANK-SERVICE`, `GATEWAY-SERVICE`) :**
+
+![Dashboard Eureka - instances enregistrées](Images/10.png)
+
+- **Routage dynamique vers `CUSTOMER-SERVICE` via la Gateway (`GET http://localhost:9999/CUSTOMER-SERVICE/customers`) :**
+
+![Routage dynamique Gateway vers CUSTOMER-SERVICE](Images/11.png)
+
+- **Routage dynamique vers `EBANK-SERVICE` via la Gateway (`GET http://localhost:9999/EBANK-SERVICE/accounts`) :**
+
+![Routage dynamique Gateway vers EBANK-SERVICE](Images/12.png)
+
+---
+
+### 5. Communication inter-services (**OpenFeign**) & Circuit Breaker (**Resilience4J**)
+
+- **Consultation d'un compte par ID avec récupération du client via OpenFeign (`GET http://localhost:9999/EBANK-SERVICE/accounts/{id}`) :**
+
+![OpenFeign - détail compte avec client](Images/13.png)
+
+- **Réponse de secours (`fallbackMethod = "getDefaultCustomer"`) via Resilience4J lorsque `customer-service` est indisponible (`name: "NoName"`, `email: "noEmail"`) :**
+
+![Circuit Breaker Resilience4J - fallback client](Images/14.png)
 
 ---
 
