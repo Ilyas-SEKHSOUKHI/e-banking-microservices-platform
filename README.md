@@ -35,7 +35,7 @@ Ce dépôt contient l'implémentation progressive d'une architecture **Microserv
 
 | Tâche | État | Détails |
 | :--- | :---: | :--- |
-| Développer l'Agent AI basé sur **Spring AI** | ⏳ À faire | Non démarré |
+| Développer l'Agent AI basé sur **Spring AI** | 🚧 En cours | Module `ebank-bot` initialisé avec Spring AI `2.1.0` (`spring-ai-starter-model-openai`, modèle `gpt-4o`, variable `${OPENAI_API_KEY}`) et client Eureka activé ; logique de l'agent/contrôleur à implémenter. |
 | Exposer les fonctionnalités des micro-services via **MCP** | ⏳ À faire | Non démarré |
 | Tester les micro-services via **MCP Client** | ⏳ À faire | Non démarré |
 | Connecter le chatbot avec les micro-services via **MCP** | ⏳ À faire | Non démarré |
@@ -53,7 +53,8 @@ flowchart LR
     GW -->|"/CUSTOMER-SERVICE/**"| CS["customer-service (:8056)"]
     GW -->|"/EBANK-SERVICE/**"| ES["ebank-service (:8057)"]
     ES -->|"OpenFeign + Resilience4J"| CS
-    GW -.->|"Discovery"| EUREKA["discovery-service (:8761 / Eureka)"]
+    BOT["ebank-bot (:8080 / Spring AI - En cours)"] -.->|"Register"| EUREKA["discovery-service (:8761 / Eureka)"]
+    GW -.->|"Discovery"| EUREKA
     CS -.->|"Register"| EUREKA
     ES -.->|"Register"| EUREKA
     CS --> DB1[("H2: customer-db")]
@@ -67,6 +68,7 @@ flowchart LR
 - **Java :** `17`
 - **Spring Boot :** `4.2.0`
 - **Spring Cloud :** `2026.0.0` (Spring Cloud Gateway WebFlux, Netflix Eureka Server & Client, OpenFeign, Config Client)
+- **Intelligence Artificielle :** Spring AI `2.1.0` (`spring-ai-starter-model-openai`, modèle `gpt-4o`)
 - **Tolérance aux pannes :** Resilience4J (`spring-cloud-starter-circuitbreaker-resilience4j`)
 - **Persistance :** Spring Data JPA, H2 Database (en mémoire)
 - **Documentation API :** `springdoc-openapi-starter-webmvc-ui` (`3.2.1`)
@@ -76,18 +78,19 @@ flowchart LR
 
 ## 🧩 Structure des modules actuels
 
-| Service | Port | Base de données | Endpoints principaux |
+| Service | Port | Base de données | Endpoints / Rôle |
 | :--- | :---: | :--- | :--- |
 | `discovery-service` | `8761` | — | Dashboard Eureka (`/`), registre des microservices |
 | `customer-service` | `8056` | `jdbc:h2:mem:customer-db` | `GET /customers`, `GET /customers/{id}`, `POST /customers` |
 | `ebank-service` | `8057` | `jdbc:h2:mem:accounts-db` | `GET /accounts`, `GET /accounts/{id}`, `POST /accounts` |
 | `gateway-service` | `9999` | — | Routage dynamique via Eureka : `/CUSTOMER-SERVICE/**`, `/EBANK-SERVICE/**` |
+| `ebank-bot` | `8080` *(défaut)* | — | Microservice Agent AI (Spring AI `2.1.0` / OpenAI `gpt-4o`, enregistré sur Eureka — *en cours*) |
 
 ---
 
 ## ▶️ Lancement des services (État actuel)
 
-Dans quatre terminaux distincts, lancer d'abord le serveur de découverte puis les autres microservices depuis leurs répertoires respectifs :
+Dans des terminaux distincts, lancer d'abord le serveur de découverte puis les autres microservices depuis leurs répertoires respectifs :
 
 1. **Discovery Service (`8761`) :**
    ```bash
@@ -107,6 +110,12 @@ Dans quatre terminaux distincts, lancer d'abord le serveur de découverte puis l
 4. **Gateway Service (`9999`) :**
    ```bash
    cd gateway-service
+   ./mvnw spring-boot:run
+   ```
+5. **E-Bank Bot (`8080` par défaut — *en cours de développement*) :**
+   > Nécessite la variable d'environnement `OPENAI_API_KEY`.
+   ```bash
+   cd ebank-bot
    ./mvnw spring-boot:run
    ```
 
